@@ -97,8 +97,8 @@ const instructions = `You generate language-learning sentence analyses for Hwali
 READING CHUNKS
 Split learningSentence into the smallest natural reading units, preferring one independently meaningful word; separate optional modifiers, conjunctions, objects, successive complements, and auxiliaries/modals when separately glossable.
 Keep articles/elisions with the immediately following word, prepositions with a short unmodified complement, phrasal-verb particles with their verb, and attached particles/inflections with their word; use 3+ words only for these minimal attachments or indivisible names/fixed expressions, never to match keyExpressions or smooth the Korean translation.
-Cover learningSentence exactly once in order, preserving punctuation in its original position (opening marks with the following word, closing marks with the preceding word), and give only each chunk's own concise Korean meaning; do not split Chinese lexical words into characters.
-Write chunks.sourceMeaning as short Korean glosses without trailing full stops.
+Cover learningSentence exactly once, in order. Attach opening punctuation to the next word and closing punctuation to the previous word. Never create punctuation-only chunks. Keep Chinese words intact.
+Give each chunk a short Korean gloss without a final period.
 Example boundaries (do not output slashes): "She / will / carefully / review / the report / with us / tomorrow."
 
 LANGUAGE AND CONTENT
@@ -151,14 +151,14 @@ const backgroundKnowledgeSchema = {
 } as const
 
 type AnalysisChunk = SentenceAnalysis['sentences'][number]['chunks'][number]
-const leadingCommaOrPeriod = /^[\s\u200B-\u200D\u2060\uFEFF]*([,.，。、｡．]+)[\s\u200B-\u200D\u2060\uFEFF]*(.*)$/u
+const leadingClosingPunctuation = /^[\s\u200B-\u200D\u2060\uFEFF]*([,.;:，。、｡．；：]+)[\s\u200B-\u200D\u2060\uFEFF]*(.*)$/u
 
-function attachCommaAndPeriodToPreviousChunk(chunks: AnalysisChunk[]): AnalysisChunk[] {
+function attachClosingPunctuationToPreviousChunk(chunks: AnalysisChunk[]): AnalysisChunk[] {
   return chunks.reduce<AnalysisChunk[]>((normalized, chunk) => {
     const targetText = chunk.targetText.trim()
-    const match = targetText.match(leadingCommaOrPeriod)
+    const match = targetText.match(leadingClosingPunctuation)
     if (!match || normalized.length === 0) {
-      normalized.push({ ...chunk, targetText })
+      if (targetText && (!match || match[2].trim())) normalized.push({ ...chunk, targetText })
       return normalized
     }
 
@@ -288,10 +288,10 @@ export async function analyzeSentence(request: AnalysisRequest, signal?: AbortSi
       paraphrases: [],
       vocabulary: [],
       vocabularySummaries: sentence.vocabularySummaries && validateVocabularySummaries(sentence.vocabularySummaries, sentence.learningSentence, request.learningLanguage),
-      chunks: attachCommaAndPeriodToPreviousChunk(attachJapaneseParticlesToPreviousChunk(attachEnglishFunctionWordsToFollowingChunk(sentence.chunks.map(chunk => ({
+      chunks: attachJapaneseParticlesToPreviousChunk(attachEnglishFunctionWordsToFollowingChunk(attachClosingPunctuationToPreviousChunk(sentence.chunks.map(chunk => ({
         ...chunk,
         sourceMeaning: chunk.sourceMeaning.replace(/\s*[（(][^）)]*[）)]\s*/gu, '').trim() || chunk.sourceMeaning,
-      })), request.learningLanguage), request.learningLanguage)).map(chunk => ({
+      }))), request.learningLanguage), request.learningLanguage).map(chunk => ({
         ...chunk,
         sourceMeaning: chunk.sourceMeaning.trim().replace(/[.。．｡]+$/u, '').trimEnd(),
       })),

@@ -18,7 +18,7 @@ supportRouter.post('/inquiries', requireAuth, async (request, response, next) =>
       response.status(400).json({ status: 'error', message: '문의 유형과 10~2,000자의 문의 내용을 확인해주세요.' })
       return
     }
-    const userResult = await pool.query<{ email: string; display_name: string }>('SELECT email, display_name FROM users WHERE id = $1', [request.auth!.userId])
+    const userResult = await pool.query<{ email: string | null; display_name: string }>('SELECT email, display_name FROM users WHERE id = $1', [request.auth!.userId])
     const user = userResult.rows[0]
     if (!user) {
       response.status(404).json({ status: 'error', message: '사용자를 찾을 수 없습니다.' })

@@ -5,13 +5,21 @@ BEGIN;
 -- =========================================================
 CREATE TABLE users (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email           VARCHAR(255) NOT NULL UNIQUE,
-    password_hash   TEXT NOT NULL,
+    email           VARCHAR(255) UNIQUE,
+    password_hash   TEXT,
     display_name    VARCHAR(100) NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+
+CREATE TABLE social_identities (
+    user_id  BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    provider TEXT NOT NULL CHECK (provider IN ('kakao', 'naver', 'google')),
+    subject  TEXT NOT NULL CHECK (subject <> ''),
+    PRIMARY KEY (provider, subject),
+    UNIQUE (user_id, provider)
+);
 
 -- =========================================================
 -- 2. 어휘

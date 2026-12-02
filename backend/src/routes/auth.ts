@@ -1,24 +1,28 @@
 import bcrypt from 'bcryptjs'
-import { createHash, randomInt } from 'node:crypto'
-import { Router, type CookieOptions, type Response } from 'express'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { Router, type CookieOptions, type RequestHandler, type Response } from 'express'
 import jwt from 'jsonwebtoken'
 import { pool } from '../config/database.js'
 import { env } from '../config/env.js'
 import { QUIZ_RULES } from '../config/quizRules.js'
 import { requireAuth } from '../middleware/requireAuth.js'
+import { getSocialIdentity, isSocialConfigured, socialAuthorizationUrl, socialProviders, unlinkSocial, type SocialProvider } from '../services/socialLogin.js'
 import { isMailConfigured, sendPasswordResetCode } from '../services/mail.js'
+
 
 interface UserRow {
   id: string
-  email: string
-  password_hash: string
+  email: string | null
+  password_hash: string | null
   display_name: string
+  login_provider?: SocialProvider | null
 }
 
 interface PublicUser {
   id: string
-  email: string
+  email: string | null
   displayName: string
+  loginProvider?: SocialProvider
 }
 
 interface PasswordResetRow {
@@ -29,6 +33,9 @@ interface PasswordResetRow {
 const SESSION_COOKIE = 'hwalingo_session'
 const SHORT_SESSION_SECONDS = 60 * 60 * 24
 const LONG_SESSION_SECONDS = 60 * 60 * 24 * 30
+const socialLoginProvider = `CASE WHEN password_hash IS NULL THEN (
+  SELECT provider FROM social_identities WHERE user_id = users.id ORDER BY provider LIMIT 1
+) END AS login_provider`
 
 export const authRouter = Router()
 
@@ -47,6 +54,7 @@ function publicUser(user: UserRow): PublicUser {
     id: user.id,
     email: user.email,
     displayName: user.display_name,
+    ...(user.login_provider ? { loginProvider: user.login_provider } : {}),
   }
 }
 
@@ -147,7 +155,7 @@ authRouter.post('/login', async (request, response, next) => {
     )
     const user = result.rows[0]
 
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    if (!user?.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
       response.status(401).json({ status: 'error', message: '이메일 또는 비밀번호가 올바르지 않습니다.' })
       return
     }
@@ -167,7 +175,7 @@ authRouter.post('/forgot-password', async (request, response, next) => {
     }
 
     const email = typeof request.body.email === 'string' ? request.body.email.trim().toLowerCase() : ''
-    const result = await pool.query<Pick<UserRow, 'id'>>('SELECT id FROM users WHERE email = $1', [email])
+    const result = await pool.query<Pick<UserRow, 'id'>>('SELECT id FROM users WHERE email = $1 AND password_hash IS NOT NULL', [email])
     const user = result.rows[0]
 
     if (!user) {
@@ -228,7 +236,7 @@ authRouter.post('/reset-password', async (request, response, next) => {
       `SELECT prt.id, prt.user_id
        FROM password_reset_tokens prt
        JOIN users u ON u.id = prt.user_id
-       WHERE u.email = $1 AND prt.token_hash = $2
+       WHERE u.email = $1 AND u.password_hash IS NOT NULL AND prt.token_hash = $2
          AND prt.used_at IS NULL AND prt.expires_at > NOW()
        ORDER BY prt.created_at DESC LIMIT 1`,
       [email, hashResetCode(resetCode)],
@@ -262,7 +270,7 @@ authRouter.post('/reset-password', async (request, response, next) => {
 authRouter.get('/me', requireAuth, async (request, response, next) => {
   try {
     const result = await pool.query<UserRow>(
-      `SELECT id, email, password_hash, display_name
+      `SELECT id, email, password_hash, display_name, ${socialLoginProvider}
        FROM users WHERE id = $1`,
       [request.auth!.userId],
     )
@@ -288,7 +296,7 @@ authRouter.patch('/me', requireAuth, async (request, response, next) => {
     }
     const result = await pool.query<UserRow>(
       `UPDATE users SET display_name = $1, updated_at = NOW() WHERE id = $2
-       RETURNING id, email, password_hash, display_name`,
+       RETURNING id, email, password_hash, display_name, ${socialLoginProvider}`,
       [displayName, request.auth!.userId],
     )
     response.json({ user: publicUser(result.rows[0]) })
@@ -307,7 +315,7 @@ authRouter.patch('/password', requireAuth, async (request, response, next) => {
       return
     }
     const result = await pool.query<Pick<UserRow, 'password_hash'>>('SELECT password_hash FROM users WHERE id = $1', [request.auth!.userId])
-    if (!result.rows[0] || !(await bcrypt.compare(currentPassword, result.rows[0].password_hash))) {
+    if (!result.rows[0]?.password_hash || !(await bcrypt.compare(currentPassword, result.rows[0].password_hash))) {
       response.status(400).json({ status: 'error', message: '현재 비밀번호가 올바르지 않습니다.' })
       return
     }
@@ -323,7 +331,7 @@ authRouter.delete('/me', requireAuth, async (request, response, next) => {
   try {
     const password = typeof request.body.password === 'string' ? request.body.password : ''
     const result = await pool.query<Pick<UserRow, 'password_hash'>>('SELECT password_hash FROM users WHERE id = $1', [request.auth!.userId])
-    if (!result.rows[0] || !(await bcrypt.compare(password, result.rows[0].password_hash))) {
+    if (!result.rows[0]?.password_hash || !(await bcrypt.compare(password, result.rows[0].password_hash))) {
       response.status(400).json({ status: 'error', message: '현재 비밀번호가 올바르지 않습니다.' })
       return
     }
@@ -339,3 +347,172 @@ authRouter.post('/logout', (_request, response) => {
   response.clearCookie(SESSION_COOKIE, { path: '/' })
   response.status(204).send()
 })
+
+function socialFlowCookie(provider: SocialProvider): string {
+  const prefix = env.nodeEnv === 'production' ? '__Host-' : ''
+  return prefix + 'hwalingo_' + provider + '_flow'
+}
+
+const SOCIAL_FLOW_SECONDS = 600
+const socialCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: env.nodeEnv === 'production',
+  sameSite: 'lax',
+  path: '/',
+}
+
+const startSocial = (provider: SocialProvider): RequestHandler => (request, response) => {
+  response.set('Cache-Control', 'no-store')
+  if (!isSocialConfigured(provider)) {
+    response.status(503).json({ message: '이 소셜 로그인을 현재 사용할 수 없습니다.' })
+    return
+  }
+  const accountId = request.auth?.userId
+  const state = `${accountId ? 'delete.' : 'login.'}${randomBytes(32).toString('base64url')}`
+  const verifier = randomBytes(32).toString('base64url')
+  const flow = jwt.sign({ state, verifier, accountId }, env.jwtSecret, {
+    audience: provider + '-flow',
+    expiresIn: SOCIAL_FLOW_SECONDS,
+  })
+  response.cookie(socialFlowCookie(provider), flow, { ...socialCookieOptions, maxAge: SOCIAL_FLOW_SECONDS * 1000 })
+  response.json({ url: socialAuthorizationUrl(provider, state, verifier, Boolean(accountId)) })
+}
+
+async function findOrCreateSocialUser(provider: SocialProvider, subject: string, displayName: string): Promise<string> {
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    // Serialize first logins for this identity so only one user is created.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`social:${provider}:${subject}`])
+    const identity = await client.query<{ user_id: string }>(
+      'SELECT user_id FROM social_identities WHERE provider = $1 AND subject = $2',
+      [provider, subject],
+    )
+    let userId = identity.rows[0]?.user_id
+    if (!userId) {
+      const { rows } = await client.query<{ id: string }>(
+        'INSERT INTO users (display_name) VALUES ($1) RETURNING id',
+        [displayName],
+      )
+      userId = rows[0].id
+      await client.query(
+        'INSERT INTO social_identities (user_id, provider, subject) VALUES ($1, $2, $3)',
+        [userId, provider, subject],
+      )
+      await client.query(
+        'INSERT INTO user_settings (user_id, quiz_question_count) VALUES ($1, $2)',
+        [userId, QUIZ_RULES.defaultQuestionCount],
+      )
+    }
+    await client.query('COMMIT')
+    return userId
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+const completeSocial = (provider: SocialProvider): RequestHandler => async (request, response) => {
+  response.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+  const redirectToLogin = (outcome: string) => {
+    const url = new URL('/login', env.appOrigin)
+    url.searchParams.set(provider, outcome)
+    response.redirect(303, url.href)
+  }
+  const { code, state, error: providerError } = request.query
+  const flowCookie = request.cookies?.[socialFlowCookie(provider)]
+  let flow
+  try {
+    flow = jwt.verify(flowCookie, env.jwtSecret, { audience: provider + '-flow', algorithms: ['HS256'] })
+  } catch {
+    // An expired or absent flow can be restarted from the login button.
+  }
+  if (!flow || typeof flow === 'string' || flow.state !== state || typeof flow.verifier !== 'string') {
+    redirectToLogin('expired')
+    return
+  }
+  response.clearCookie(socialFlowCookie(provider), socialCookieOptions)
+  if (providerError === 'access_denied') {
+    redirectToLogin('cancelled')
+    return
+  }
+  if (!isSocialConfigured(provider) || typeof code !== 'string' || !code || code.length > 2048) {
+    redirectToLogin('failed')
+    return
+  }
+
+  const accountId = flow.accountId as string | undefined
+  if (accountId !== undefined) {
+    try {
+      const session = jwt.verify(request.cookies?.[SESSION_COOKIE], env.jwtSecret)
+      if (typeof session === 'string' || session.userId !== accountId) throw new Error('Session mismatch')
+    } catch {
+      redirectToLogin('expired')
+      return
+    }
+  }
+
+  try {
+    const identity = await getSocialIdentity(provider, code, flow.verifier, flow.state).catch(() => null)
+    if (!identity) {
+      redirectToLogin('failed')
+      return
+    }
+
+    if (accountId) {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        const result = await client.query(
+          `DELETE FROM users
+           WHERE id = $1 AND password_hash IS NULL AND EXISTS (
+             SELECT 1 FROM social_identities WHERE user_id = users.id AND provider = $3 AND subject = $2
+           )
+           RETURNING id`,
+          [accountId, identity.subject, provider],
+        )
+        if (!result.rowCount) {
+          await client.query('ROLLBACK')
+          redirectToLogin('wrong-account')
+          return
+        }
+        await unlinkSocial(provider, identity.accessToken)
+        await client.query('COMMIT')
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+      response.clearCookie(SESSION_COOKIE, { path: '/' })
+      redirectToLogin('deleted')
+      return
+    }
+
+    const userId = await findOrCreateSocialUser(provider, identity.subject, identity.displayName)
+    setSessionCookie(response, userId, true)
+    response.redirect(303, new URL('/study', env.appOrigin).href)
+  } catch (error) {
+    console.error('Social callback failed', provider, error)
+    redirectToLogin('failed')
+  }
+}
+
+const requireSocialJson: RequestHandler = (request, response, next) => {
+  if (!request.is('application/json')) {
+    response.status(415).json({ message: '소셜 인증 요청 형식이 올바르지 않습니다.' })
+    return
+  }
+  next()
+}
+
+for (const provider of socialProviders) {
+  authRouter.get('/' + provider, (_request, response) => {
+    response.set('Cache-Control', 'no-store').json({ enabled: isSocialConfigured(provider) })
+  })
+  authRouter.post('/' + provider + '/start', requireSocialJson, startSocial(provider))
+  authRouter.get('/' + provider + '/callback', completeSocial(provider))
+  authRouter.post('/' + provider + '/delete/start', requireSocialJson, requireAuth, startSocial(provider))
+}

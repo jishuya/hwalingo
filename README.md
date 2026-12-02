@@ -40,6 +40,30 @@ npm run dev
 - Vite가 `/api` 요청을 로컬 백엔드로 전달한다.
 - 개별 실행: `npm run dev:frontend`, `npm run dev:backend`
 
+## 소셜 로그인 설정
+
+1. [카카오디벨로퍼스](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)에서 카카오 로그인을 활성화하고 REST API 키의 클라이언트 시크릿을 활성화한다. 동의항목에서 프로필 닉네임을 선택으로 설정할 수 있다. 닉네임을 받으면 최초 가입 시 표시 이름으로 쓰고, 제공되지 않으면 `화링고`로 시작한다.
+2. REST API 키의 카카오 로그인 리다이렉트 URI에 환경별 전체 주소를 등록한다.
+
+   | 환경 | 카카오 콘솔에 등록할 리다이렉트 URI |
+   | --- | --- |
+   | 로컬 개발 | `http://localhost:5173/api/auth/kakao/callback` |
+   | 운영 | `https://hwalingo.netlify.app/api/auth/kakao/callback` |
+
+3. 백엔드 `.env`에 `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, 프론트엔드의 `APP_ORIGIN`을 설정한다. 로컬에서는 `http://localhost:5173`이 기본값이며, 운영에서는 `https://hwalingo.netlify.app`을 설정한다. 서버는 이 주소에 `/api/auth/kakao/callback`을 붙인다. Netlify는 기존 `/api/*` 규칙으로 콜백을 백엔드에 전달한다.
+4. 기존 DB에는 백엔드 재시작 전에 `psql -v ON_ERROR_STOP=1 -f backend/sql/023_social_identities.sql`을 실행한다. 이미 `022`를 적용했다면 기존 카카오 회원번호를 `social_identities`로 옮기며 기존 회원 ID와 학습 기록을 보존한다. `022`를 적용하지 않은 DB에도 `023`을 바로 적용할 수 있다. 프론트엔드와 백엔드를 함께 반영한다.
+
+### 네이버·구글
+
+- [네이버 개발자 센터](https://developers.naver.com/docs/login/devguide/devguide.md)에서 웹 환경의 네이버 로그인을 등록하고 백엔드에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 설정한다. 이메일과 프로필 항목을 요청할 필요는 없다.
+- [Google Cloud](https://developers.google.com/identity/protocols/oauth2/web-server)에서 OAuth 동의 화면과 웹 애플리케이션 클라이언트를 설정하고 백엔드에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 설정한다. 앱은 `openid` 범위만 요청한다.
+- 각 콘솔에 해당 환경의 전체 콜백 URL을 등록한다. 카카오와 같은 `APP_ORIGIN` 및 `023_social_identities.sql`을 사용한다.
+
+| 제공자 | 로컬 개발 | 운영 |
+| --- | --- | --- |
+| 네이버 | `http://localhost:5173/api/auth/naver/callback` | `https://hwalingo.netlify.app/api/auth/naver/callback` |
+| 구글 | `http://localhost:5173/api/auth/google/callback` | `https://hwalingo.netlify.app/api/auth/google/callback` |
+
 ## 검증
 
 ```bash

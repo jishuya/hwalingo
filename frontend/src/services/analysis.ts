@@ -45,7 +45,7 @@ type VocabularyRequest = Pick<AnalysisRequest, 'inputLanguage' | 'learningLangua
   sentences: Array<Pick<AnalyzedSentence, 'inputText' | 'learningSentence'>>
 }
 
-const punctuationOnly = /^[\s\u200B-\u200D\u2060\uFEFF]*[,.，。、｡．]+[\s\u200B-\u200D\u2060\uFEFF]*$/u
+const punctuationOnly = /^[\s\u200B-\u200D\u2060\uFEFF]*[,.;:，。、｡．；：]+[\s\u200B-\u200D\u2060\uFEFF]*$/u
 const standaloneJapaneseParticle = /^(?:は|が|を|に|へ|で|と|も|の|から|まで|より|では|には|とは|にも|でも)$/u
 
 function attachJapaneseParticles(chunks: AnalyzedSentence['chunks'], learningLanguage: LanguageCode) {
@@ -71,16 +71,17 @@ function attachStandalonePunctuation(analysis: SentenceAnalysis): SentenceAnalys
     ...analysis,
     sentences: analysis.sentences.map(sentence => ({
       ...sentence,
-      chunks: attachJapaneseParticles(sentence.chunks, analysis.learningLanguage).reduce<AnalyzedSentence['chunks']>((chunks, chunk) => {
-        if (chunks.length && punctuationOnly.test(chunk.targetText)) {
+      chunks: attachJapaneseParticles(sentence.chunks.reduce<AnalyzedSentence['chunks']>((chunks, chunk) => {
+        if (punctuationOnly.test(chunk.targetText)) {
+          if (!chunks.length) return chunks
           const previous = chunks[chunks.length - 1]
-          const punctuation = chunk.targetText.replace(/[^,.，。、｡．]/gu, '')
+          const punctuation = chunk.targetText.replace(/[^,.;:，。、｡．；：]/gu, '')
           chunks[chunks.length - 1] = { ...previous, targetText: `${previous.targetText}${punctuation}` }
         } else {
           chunks.push(chunk)
         }
         return chunks
-      }, []).map(chunk => ({
+      }, []), analysis.learningLanguage).map(chunk => ({
         ...chunk,
         sourceMeaning: chunk.sourceMeaning.trim().replace(/[.。．｡]+$/u, '').trimEnd(),
       })),

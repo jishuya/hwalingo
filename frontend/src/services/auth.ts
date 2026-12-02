@@ -1,8 +1,12 @@
 import { apiFetch } from './apiFetch'
+export const socialProviderNames = { kakao: '카카오', naver: '네이버', google: '구글' } as const
+export type SocialProvider = keyof typeof socialProviderNames
+
 export interface AuthUser {
   id: string
-  email: string
+  email: string | null
   displayName: string
+  loginProvider?: SocialProvider
 }
 
 interface AuthResponse {
@@ -80,4 +84,10 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
 
 export function deleteAccount(password: string): Promise<void> {
   return request('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ password }) })
+}
+
+export async function startSocialAuthentication(provider: SocialProvider, deletion = false): Promise<void> {
+  const path = '/api/auth/' + provider + (deletion ? '/delete/start' : '/start')
+  const { url } = await request<{ url: string }>(path, { method: 'POST', body: '{}' })
+  window.location.assign(url)
 }
