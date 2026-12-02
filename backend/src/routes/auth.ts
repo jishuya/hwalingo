@@ -378,7 +378,7 @@ const startSocial = (provider: SocialProvider): RequestHandler => (request, resp
   response.json({ url: socialAuthorizationUrl(provider, state, verifier, Boolean(accountId)) })
 }
 
-async function findOrCreateSocialUser(provider: SocialProvider, subject: string, displayName: string): Promise<string> {
+async function findOrCreateSocialUser(provider: SocialProvider, subject: string, profileName: unknown): Promise<string> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
@@ -390,6 +390,8 @@ async function findOrCreateSocialUser(provider: SocialProvider, subject: string,
     )
     let userId = identity.rows[0]?.user_id
     if (!userId) {
+      const name = typeof profileName === 'string' ? profileName.replace(/\0/g, '').trim() : ''
+      const displayName = Array.from(name).slice(0, 100).join('') || '화링고'
       const { rows } = await client.query<{ id: string }>(
         'INSERT INTO users (display_name) VALUES ($1) RETURNING id',
         [displayName],
@@ -491,7 +493,7 @@ const completeSocial = (provider: SocialProvider): RequestHandler => async (requ
       return
     }
 
-    const userId = await findOrCreateSocialUser(provider, identity.subject, identity.displayName)
+    const userId = await findOrCreateSocialUser(provider, identity.subject, identity.profileName)
     setSessionCookie(response, userId, true)
     response.redirect(303, new URL('/study', env.appOrigin).href)
   } catch (error) {

@@ -7,8 +7,8 @@ export type SocialProvider = typeof socialProviders[number]
 
 const providers = {
   naver: {
-    clientId: process.env.NAVER_CLIENT_ID,
-    clientSecret: process.env.NAVER_CLIENT_SECRET,
+    clientId: process.env.NAVER_CLIENT_ID?.trim(),
+    clientSecret: process.env.NAVER_CLIENT_SECRET?.trim(),
     authorize: 'https://nid.naver.com/oauth2.0/authorize',
     token: 'https://nid.naver.com/oauth2.0/token',
     profile: 'https://openapi.naver.com/v1/nid/me',
@@ -42,7 +42,7 @@ export function socialAuthorizationUrl(provider: SocialProvider, state: string, 
     state,
   }).toString()
   if (provider === 'google') {
-    url.searchParams.set('scope', 'openid')
+    url.searchParams.set('scope', 'openid profile')
     url.searchParams.set('prompt', 'select_account')
     url.searchParams.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'))
     url.searchParams.set('code_challenge_method', 'S256')
@@ -77,7 +77,7 @@ export async function getSocialIdentity(provider: SocialProvider, code: string, 
   if (typeof subject !== 'string' || !subject || subject.length > 255 || subject.includes('\0')) {
     throw new Error('Invalid social subject')
   }
-  return { subject, accessToken, displayName: '화링고' }
+  return { subject, accessToken, profileName: provider === 'google' ? profile.name : profile.response?.nickname }
 }
 
 export async function unlinkSocial(provider: SocialProvider, accessToken: string): Promise<void> {
@@ -87,6 +87,7 @@ export async function unlinkSocial(provider: SocialProvider, accessToken: string
   if (provider === 'naver') {
     body.set('client_id', config.clientId!)
     body.set('client_secret', config.clientSecret!)
+    body.set('token_type_hint', 'access_token')
   }
   const url = provider === 'google' ? 'https://oauth2.googleapis.com/revoke' : 'https://nid.naver.com/oauth2.0/revoke'
   const response = await fetch(url, { method: 'POST', body, signal: AbortSignal.timeout(8000) })

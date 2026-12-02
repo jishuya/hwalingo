@@ -24,7 +24,7 @@ export function kakaoAuthorizationUrl(state: string, verifier: string, reauthent
 export async function getKakaoIdentity(code: string, verifier: string): Promise<{
   subject: string
   accessToken: string
-  displayName: string
+  profileName: unknown
 }> {
   const tokenResponse = await fetch('https://kauth.kakao.com/oauth/token', {
     method: 'POST',
@@ -59,9 +59,7 @@ export async function getKakaoIdentity(code: string, verifier: string): Promise<
   ) as { id?: string; kakao_account?: { profile?: { nickname?: string } } }
   if (typeof subject !== 'string' || !/^[1-9]\d{0,18}$/.test(subject)) throw new Error('Invalid Kakao subject')
 
-  const nickname = account?.profile?.nickname
-  const displayName = typeof nickname === 'string' ? Array.from(nickname.trim()).slice(0, 100).join('') : ''
-  return { subject, accessToken, displayName: displayName || '화링고' }
+  return { subject, accessToken, profileName: account?.profile?.nickname }
 }
 
 export async function unlinkKakao(accessToken: string): Promise<void> {

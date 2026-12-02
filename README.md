@@ -55,8 +55,9 @@ npm run dev
 
 ### 네이버·구글
 
-- [네이버 개발자 센터](https://developers.naver.com/docs/login/devguide/devguide.md)에서 웹 환경의 네이버 로그인을 등록하고 백엔드에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 설정한다. 이메일과 프로필 항목을 요청할 필요는 없다.
-- [Google Cloud](https://developers.google.com/identity/protocols/oauth2/web-server)에서 OAuth 동의 화면과 웹 애플리케이션 클라이언트를 설정하고 백엔드에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 설정한다. 앱은 `openid` 범위만 요청한다.
+- [네이버 개발자 센터](https://developers.naver.com/docs/login/devguide/devguide.md)에서 네이버 로그인 API와 웹 서비스 URL(현재 `APP_ORIGIN`)을 등록하고 백엔드 `.env`에 `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET`을 설정한 뒤 백엔드를 재시작한다. 제공 정보에서 별명을 선택 항목으로 설정한다.
+- [Google Cloud](https://developers.google.com/identity/protocols/oauth2/web-server)에서 OAuth 동의 화면과 웹 애플리케이션 클라이언트를 설정하고 백엔드에 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`을 설정한다. 앱은 `openid profile` 범위를 요청하고 Google 프로필의 표시 이름을 사용한다.
+- 카카오·네이버·구글에서 제공한 이름은 첫 가입 때 저장한다. 이름을 받지 못하면 `화링고`로 시작한다.
 - 각 콘솔에 해당 환경의 전체 콜백 URL을 등록한다. 카카오와 같은 `APP_ORIGIN` 및 `023_social_identities.sql`을 사용한다.
 
 | 제공자 | 로컬 개발 | 운영 |

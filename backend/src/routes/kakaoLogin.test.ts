@@ -189,6 +189,8 @@ test('Social OAuth preserves user IDs, supports email-free signup, and rejects i
       const google = provider === 'google'
       let authorization: URL
       let profileSubject = socialSubject
+      const initialName = google ? 'Google 프로필' : '네이버 별명'
+      let profileName = initialName
       let revocations = 0
       kakaoFetch.mock.mockImplementation(async (input: string | URL, options?: RequestInit) => {
         const url = new URL(input)
@@ -204,13 +206,19 @@ test('Social OAuth preserves user IDs, supports email-free signup, and rejects i
           return Response.json({ access_token: 'test-social-token' })
         }
         if (url.pathname.endsWith('/revoke')) {
-          assert.equal((options?.body as URLSearchParams).get('token'), 'test-social-token')
+          const body = options?.body as URLSearchParams
+          assert.equal(body.get('token'), 'test-social-token')
+          if (!google) {
+            assert.equal(body.get('client_id'), 'naver-id')
+            assert.equal(body.get('client_secret'), 'naver-secret')
+            assert.equal(body.get('token_type_hint'), 'access_token')
+          }
           revocations++
           return new Response(null, { status: 200 })
         }
         assert.equal(url.pathname, google ? '/v1/userinfo' : '/v1/nid/me')
         assert.equal(new Headers(options?.headers).get('Authorization'), 'Bearer test-social-token')
-        return Response.json(google ? { sub: profileSubject } : { resultcode: '00', response: { id: profileSubject } })
+        return Response.json(google ? { sub: profileSubject, name: profileName } : { resultcode: '00', response: { id: profileSubject, nickname: profileName } })
       })
 
       const begin = async (accountSession = '') => {
@@ -219,6 +227,7 @@ test('Social OAuth preserves user IDs, supports email-free signup, and rejects i
         assert.equal(response.status, 200)
         authorization = new URL((await response.json()).url)
         assert.equal(authorization.searchParams.get('client_id'), provider + '-id')
+        if (google) assert.equal(authorization.searchParams.get('scope'), 'openid profile')
         assert.equal(authorization.searchParams.get('redirect_uri'), appOrigin + '/api/auth' + endpoint + '/callback')
         const flow = cookie(response, 'hwalingo_' + provider + '_flow')
         const cookies = [flow, accountSession].filter(Boolean).join('; ')
@@ -238,9 +247,12 @@ test('Social OAuth preserves user IDs, supports email-free signup, and rejects i
       const user = await fetchUser(session)
       assert.equal(user.loginProvider, provider)
       assert.equal(user.email, null)
-      assert.equal(user.displayName, '화링고')
+      assert.equal(user.displayName, initialName)
       socialUsers.add(user.id)
-      assertRedirect(await (await begin())(), '/study')
+      profileName = '변경된 제공자 이름'
+      const returning = await (await begin())()
+      assertRedirect(returning, '/study')
+      assert.deepEqual(await fetchUser(cookie(returning, 'hwalingo_session')), user)
       assert.equal((await pool.query('SELECT 1 FROM social_identities WHERE provider = $1 AND subject = $2 AND user_id = $3', [provider, socialSubject, user.id])).rowCount, 1)
 
       profileSubject = 'wrong-subject'
