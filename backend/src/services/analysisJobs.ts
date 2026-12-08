@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { APIConnectionTimeoutError } from 'openai'
 import { pool } from '../config/database.js'
 import { AI_RULES } from '../config/aiRules.js'
 import { analyzeSentence, type AnalysisRequest, type SentenceAnalysis } from './openai.js'
@@ -88,6 +89,7 @@ export function startAnalysisWorker(generate: GenerateAnalysis = generateAnalysi
           keyParts: job.request_data,
           ttlMs: AI_RULES.cache.sentenceAnalysisTtlMs,
           generate: () => generate(job.request_data, signal),
+          shouldCache: result => Boolean(result.backgroundKnowledge),
         })
         controller.signal.throwIfAborted()
         await client.query('BEGIN')
@@ -104,7 +106,8 @@ export function startAnalysisWorker(generate: GenerateAnalysis = generateAnalysi
         console.info(JSON.stringify({ event: 'sentence_analysis_job_completed', jobId: job.id, durationMs: Date.now() - startedAt }))
       } catch (error) {
         if (inTransaction) await client.query('ROLLBACK')
-        const message = error instanceof Error && error.name === 'APIConnectionTimeoutError'
+        const timedOut = error instanceof APIConnectionTimeoutError || signal.reason?.name === 'TimeoutError'
+        const message = timedOut
           ? 'AI 응답 시간이 초과되었습니다. 다시 분석해 주세요.'
           : 'AI 분석을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.'
         await client.query(
@@ -113,7 +116,7 @@ export function startAnalysisWorker(generate: GenerateAnalysis = generateAnalysi
            updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
           [job.id, stopped ? 'queued' : 'failed', stopped ? null : message],
         )
-        console.error(JSON.stringify({ event: 'sentence_analysis_job_failed', jobId: job.id, errorName: error instanceof Error ? error.name : 'UnknownError' }))
+        console.error(JSON.stringify({ event: 'sentence_analysis_job_failed', jobId: job.id, errorName: error instanceof Error ? error.constructor.name : 'UnknownError', timedOut }))
       }
     } finally {
       try {

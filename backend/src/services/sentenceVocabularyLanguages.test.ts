@@ -97,8 +97,10 @@ test('actual sentence-analysis requests contain no grammatical role classificati
     const summary = { word: fixture.word, basicMeaning: '회복', level: 'B2' }
     const method = mock.method(client.responses, 'create', async (request: { instructions: string; text: unknown }) => {
       assert.doesNotMatch(request.instructions, /Assign a grammatical role|same-role|subject relative|grammarInstructions/)
+      assert.match(request.instructions, /배경 지식\(backgroundKnowledge\)은 입력언어와 학습언어에 관계없이 한국어/)
       const schema = JSON.stringify(request.text)
       assert.match(schema, /"vocabularySummaries"/)
+      assert.match(schema, /Korean in Hangul regardless of the input or learning language/)
       assert.doesNotMatch(schema, /"role"|"subject"|"verb"/)
       return { output_text: JSON.stringify({ inputLanguage: fixture.language, learningLanguage: fixture.language,
         detectedSourceLanguage: fixture.language, backgroundKnowledge: '다시 도전하는 상황이에요.', warnings: [],
@@ -116,5 +118,39 @@ test('actual sentence-analysis requests contain no grammatical role classificati
       assert.deepEqual(result.sentences[0].vocabularySummaries, [summary])
       assert.equal(method.mock.callCount(), 1)
     } finally { method.mock.restore() }
+  }
+})
+
+test('background correction retries mixed Japanese names and preserves the analysis if correction fails', async () => {
+  process.env.JWT_SECRET = 'language-contract-test'
+  process.env.OPENAI_API_KEY = 'language-contract-test'
+  const { getOpenAIClient } = await import('../config/openai.js')
+  const { analyzeSentence } = await import('./openai.js')
+  const request = { text: '京都で陶器を作ります。', inputLanguage: 'ja', learningLanguage: 'ja' } as const
+  const sentence = {
+    inputText: request.text, learningSentence: request.text, koreanTranslation: '교토에서 도자기를 만들어요.',
+    englishTranslation: 'They make pottery in Kyoto.', keyExpressions: [], chunks: [], vocabularySummaries: [],
+  }
+  for (const finalBackground of ['사람들이 교토에서 도자기를 만드는 상황이에요.', '교토(京都)에서 도자기를 만드는 상황이에요.']) {
+    const method = mock.method(getOpenAIClient().responses, 'create', async ({ input }: { input: string }) => {
+      const payload = JSON.parse(input)
+      if (payload.task === 'analyze_for_language_learning') {
+        return { output_text: JSON.stringify({
+          inputLanguage: 'ja', learningLanguage: 'ja', detectedSourceLanguage: 'ja',
+          backgroundKnowledge: '京都で陶器を作ります。', warnings: [], sentences: [sentence],
+        }) }
+      }
+      return { output_text: JSON.stringify({
+        backgroundKnowledge: payload.backgroundKnowledge ? '교토(京都)에서 도자기를 만드는 상황이에요.' : finalBackground,
+      }) }
+    })
+    try {
+      const result = await analyzeSentence(request)
+      assert.equal(result.sentences[0].inputText, request.text)
+      assert.equal(result.backgroundKnowledge, finalBackground.includes('京都') ? '' : finalBackground)
+      assert.equal(method.mock.callCount(), 3)
+    } finally {
+      method.mock.restore()
+    }
   }
 })

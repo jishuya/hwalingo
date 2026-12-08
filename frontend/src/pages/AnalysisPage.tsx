@@ -202,7 +202,7 @@ export default function AnalysisPage(props: AnalysisPageProps) {
     {analysis && <div className={`analysis-content-v2${isLoading ? ' refreshing' : ''}`}>
       {analysis.warnings.map((warning, index) => <div className="analysis-warning" role="status" key={`${warning}-${index}`}><WarningCircleIcon weight="fill"/><span>{warning}</span></div>)}
 
-      <section className="analysis-background-v2"><div className="analysis-background-heading"><BookBookmarkIcon weight="duotone" aria-hidden="true"/><h3>배경 지식</h3></div><p>{analysis.backgroundKnowledge}</p></section>
+      {analysis.backgroundKnowledge && <section className="analysis-background-v2"><div className="analysis-background-heading"><BookBookmarkIcon weight="duotone" aria-hidden="true"/><h3>배경 지식</h3></div><p>{analysis.backgroundKnowledge}</p></section>}
 
       {analysis.sentences.map((sentence, sentenceIndex) => {
         const words = preview ? sentence.vocabulary : (sentence.vocabularySummaries ?? [])

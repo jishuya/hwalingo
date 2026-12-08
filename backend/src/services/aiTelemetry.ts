@@ -54,7 +54,7 @@ export async function observeAIRequest<T>(operation: string, request: () => Prom
       operation,
       ...context,
       durationMs: Math.round(performance.now() - startedAt),
-      errorName: metadata.name,
+      errorName: metadata.name === 'Error' ? error?.constructor.name : metadata.name,
       status: metadata.status,
       code: metadata.code,
       requestId: metadata.request_id,

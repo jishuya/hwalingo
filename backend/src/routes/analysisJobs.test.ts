@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import jwt from 'jsonwebtoken'
+import { APIConnectionTimeoutError } from 'openai'
 import type { SentenceAnalysis } from '../services/openai.js'
 
 const execute = promisify(execFile)
@@ -60,10 +61,12 @@ test('durable analysis jobs: auth, deduplication, ownership, completion, failure
     const send = (path: string, body?: object, userId = users[0].id) => fetch(base + path, {
       method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', cookie: `hwalingo_session=${jwt.sign({ userId }, 'analysis-test')}` }, body: body ? JSON.stringify(body) : undefined,
     })
-    const request = { text: ' Hola.  Mundo. ', inputLanguage: 'es', learningLanguage: 'en' }
+    const sentence = 'Hola. '.repeat(132) + 'Gracias.'
+    assert.equal(sentence.length, 800)
+    const request = { text: ' ' + sentence.replace('Hola. Hola.', 'Hola.  Hola.') + ' ', inputLanguage: 'es', learningLanguage: 'en' }
     assert.equal((await fetch(base)).status, 404)
     assert.equal((await fetch(base + '/jobs/latest')).status, 401)
-    assert.equal((await send('', { ...request, text: 'x'.repeat(501) })).status, 400)
+    assert.equal((await send('', { ...request, text: 'x'.repeat(801) })).status, 400)
     assert.equal((await send('', { ...request, learningLanguage: 'toString' })).status, 400)
     const posted = await send('', request)
     assert.equal(posted.status, 202)
@@ -71,7 +74,7 @@ test('durable analysis jobs: auth, deduplication, ownership, completion, failure
     assert.match(accepted.message, /분석이 접수.*새로고침/)
     const { job } = accepted
     assert.equal(job.status, 'queued')
-    assert.equal(job.request.text, 'Hola. Mundo.')
+    assert.equal(job.request.text, sentence)
     assert.equal((await (await send('', request)).json()).job.id, job.id)
     assert.equal((await send('', { ...request, text: 'Otra.' })).status, 409)
     assert.equal((await send('/jobs/' + job.id, undefined, users[1].id)).status, 404)
@@ -118,6 +121,12 @@ test('durable analysis jobs: auth, deduplication, ownership, completion, failure
     assert.match(failure.message, /다시 시도/)
     assert.ok(!failure.message.includes('private'))
     assert.equal((await pool.query('SELECT count(*)::integer AS n FROM learning_activities')).rows[0].n, 2)
+
+    const timedOut = (await (await send('', { ...request, text: 'Esperar.' })).json()).job
+    workers.push(startAnalysisWorker(async () => { throw new APIConnectionTimeoutError() }))
+    await until(async () => (await (await send('/jobs/' + timedOut.id)).json()).job.status === 'failed')
+    await Promise.all(workers.splice(0).map(stop => stop()))
+    assert.match((await (await send('/jobs/' + timedOut.id)).json()).job.message, /시간이 초과/)
 
     const interrupted = (await (await send('', { ...request, text: 'Reiniciar.' })).json()).job
     let interruptedStarted = false
