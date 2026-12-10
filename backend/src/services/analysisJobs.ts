@@ -81,7 +81,7 @@ export function startAnalysisWorker(generate: GenerateAnalysis = generateAnalysi
       if (!job) return
       const startedAt = Date.now()
       let inTransaction = false
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(AI_RULES.sentenceAnalysis.jobTimeoutMs)])
       try {
         const analysis = await withAIResponseCache({
           userId: job.user_id,

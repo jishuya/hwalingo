@@ -22,7 +22,7 @@ export default function PhotoTextInput({ hasText, disabled, onApply, children, c
   const [confirm, setConfirm] = useState(false)
   const [editNotice, setEditNotice] = useState('')
   const textToApply = tidyOcrWhitespace(result ?? '')
-  const canApply = textToApply.length > 0 && textToApply.length <= 800
+  const canApply = textToApply.length > 0 && textToApply.length <= 750
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   useEffect(() => () => controller.current?.abort(), [])
@@ -113,7 +113,7 @@ export default function PhotoTextInput({ hasText, disabled, onApply, children, c
         <button type="button" aria-label="사진 촬영" title="사진 촬영" disabled={disabled} onClick={() => cameraRef.current?.click()}><CameraIcon weight="duotone" aria-hidden="true"/></button>
         <button type="button" aria-label="이미지 선택" title="이미지 선택" disabled={disabled} onClick={() => uploadRef.current?.click()}><ImageIcon weight="duotone" aria-hidden="true"/></button>
       </div>
-      <span className="study-text-count" aria-label="입력 글자 수">{characterCount} / 800자</span>
+      <span className="study-text-count" aria-label="입력 글자 수">{characterCount} / 750자</span>
       </div>
     </div>
     <Modal open={Boolean(file) && !confirm && !error} title={cropping ? '사진 자르기' : '추출한 글 확인'} titleBadge={<span className="photo-crop-smart-badge">{cropping ? 'AI OCR' : 'OCR 정밀인식'}</span>} description={cropping ? '인식할 문장이 상자 안에 오도록 조절해 주세요.' : undefined} onClose={close} footer={cropping ? undefined : <><button className="ui-dialog-secondary" onClick={close}>취소</button><button className="ui-dialog-primary" disabled={!canApply} onClick={() => hasText ? setConfirm(true) : apply()}>입력창에 적용</button></>}>
@@ -132,10 +132,10 @@ export default function PhotoTextInput({ hasText, disabled, onApply, children, c
                 <button type="button" disabled={!result} onClick={event => { flashEditButton(event.currentTarget); void copyText() }}><span className="photo-ocr-action-emoji" aria-hidden="true">📋</span>복사</button>
                 <button type="button" disabled={initialText === undefined || result === initialText} onClick={() => { setResult(initialText); setEditNotice('처음 표시된 글로 복원했어요.') }}><span className="photo-ocr-action-symbol" aria-hidden="true">↺</span>원문 복원</button>
               </div>
-              <span id="ocr-character-count" className={textToApply.length > 800 ? 'photo-ocr-count over-limit' : 'photo-ocr-count'}><strong>{textToApply.length}</strong> / 800자</span>
+              <span id="ocr-character-count" className={textToApply.length > 750 ? 'photo-ocr-count over-limit' : 'photo-ocr-count'}><strong>{textToApply.length}</strong> / 750자</span>
             </div>
           </div>
-          <p id="ocr-edit-notice" className="photo-ocr-edit-notice" role="status">{textToApply.length > 800 ? '입력창에 적용하려면 800자 이내로 줄여 주세요.' : editNotice}</p>
+          <p id="ocr-edit-notice" className="photo-ocr-edit-notice" role="status">{textToApply.length > 750 ? '입력창에 적용하려면 750자 이내로 줄여 주세요.' : editNotice}</p>
           <div className="photo-ocr-edit-tip"><LightbulbIcon weight="fill" aria-hidden="true"/><p>불필요한 문장 기호나 머리말을 지우면 더 정확하게 번역 및 분석됩니다.</p></div>
 
         </>}

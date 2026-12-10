@@ -61,12 +61,12 @@ test('durable analysis jobs: auth, deduplication, ownership, completion, failure
     const send = (path: string, body?: object, userId = users[0].id) => fetch(base + path, {
       method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', cookie: `hwalingo_session=${jwt.sign({ userId }, 'analysis-test')}` }, body: body ? JSON.stringify(body) : undefined,
     })
-    const sentence = 'Hola. '.repeat(132) + 'Gracias.'
-    assert.equal(sentence.length, 800)
+    const sentence = 'Hola. '.repeat(124) + 'Adiós.'
+    assert.equal(sentence.length, 750)
     const request = { text: ' ' + sentence.replace('Hola. Hola.', 'Hola.  Hola.') + ' ', inputLanguage: 'es', learningLanguage: 'en' }
     assert.equal((await fetch(base)).status, 404)
     assert.equal((await fetch(base + '/jobs/latest')).status, 401)
-    assert.equal((await send('', { ...request, text: 'x'.repeat(801) })).status, 400)
+    assert.equal((await send('', { ...request, text: 'x'.repeat(751) })).status, 400)
     assert.equal((await send('', { ...request, learningLanguage: 'toString' })).status, 400)
     const posted = await send('', request)
     assert.equal(posted.status, 202)

@@ -187,8 +187,8 @@ analysisRouter.post('/', requireAuth, async (request, response, next) => {
     const text = typeof request.body.text === 'string' ? request.body.text.replace(/\s+/gu, ' ').trim() : ''
     const inputLanguage = request.body.inputLanguage as LanguageCode
     const learningLanguage = request.body.learningLanguage as LanguageCode
-    if (!text || text.length > 800) {
-      response.status(400).json({ message: text ? '문장은 800자 이하로 입력해주세요.' : '분석할 문장을 입력해주세요.' })
+    if (!text || text.length > 750) {
+      response.status(400).json({ message: text ? '문장은 750자 이하로 입력해주세요.' : '분석할 문장을 입력해주세요.' })
       return
     }
     if (!Object.hasOwn(languageNames, inputLanguage) || !Object.hasOwn(languageNames, learningLanguage)) {
